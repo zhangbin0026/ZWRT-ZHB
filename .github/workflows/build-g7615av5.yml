@@ -28,9 +28,11 @@ jobs:
 
       - name: Select target device (zte / zx279133 / g7615av5)
         run: |
-          ./scripts/config -e TARGET_zte -e TARGET_zte_zx279133
-          ./scripts/config -d TARGET_MULTI_PROFILE
-          ./scripts/config -e TARGET_zte_zx279133_DEVICE_zte_g7615av5
+          cat > .config <<'EOF'
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615av5=y
+          EOF
           make defconfig
 
       - name: Compile firmware
