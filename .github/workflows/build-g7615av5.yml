@@ -1,9 +1,7 @@
 name: Build G7615AV5 sysupgrade
 
 on:
-  workflow_dispatch:        # 手动在 Actions 页面触发
-  push:
-    branches: [ next ]
+  workflow_dispatch:        # 仅手动触发；上游同步由 sync-upstream.yml 完成，不连带编译
 
 jobs:
   build:
