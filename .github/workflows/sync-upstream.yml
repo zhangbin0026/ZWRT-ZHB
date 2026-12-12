@@ -1,0 +1,37 @@
+name: Sync upstream ZWRT
+
+on:
+  schedule:
+    - cron: '10 20 * * *'   # UTC 20:10 = 北京时间次日 04:10，每天同步一次
+  workflow_dispatch:        # 也可在 Actions 页面手动触发
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout fork next
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Add upstream remote and fetch
+        run: |
+          git remote add upstream https://github.com/fxfall/ZWRT.git
+          git fetch upstream next
+
+      - name: Merge upstream/next into fork next
+        run: |
+          git merge --no-edit upstream/next
+
+      - name: Push synced next to fork
+        run: |
+          git push origin next
