@@ -1,0 +1,43 @@
+name: Build G7615AV5 sysupgrade
+
+on:
+  workflow_dispatch:        # 手动在 Actions 页面触发
+  push:
+    branches: [ next ]
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y build-essential clang flex bison g++ gawk \
+            gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
+            python3-setuptools rsync unzip zlib1g-dev libxml-parser-perl \
+            libjson-perl
+
+      - name: Update feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Select target device (zte / zx279133 / g7615av5)
+        run: |
+          ./scripts/config -e TARGET_zte -e TARGET_zte_zx279133
+          ./scripts/config -d TARGET_MULTI_PROFILE
+          ./scripts/config -e TARGET_zte_zx279133_DEVICE_zte_g7615av5
+          make defconfig
+
+      - name: Compile firmware
+        run: make -j"$(nproc)"
+
+      - name: Upload sysupgrade firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: g7615av5-sysupgrade
+          path: bin/targets/zte/zx279133/*sysupgrade.bin
