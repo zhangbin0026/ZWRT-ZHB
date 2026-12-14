@@ -15,8 +15,21 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 240
     steps:
-      - name: Checkout source
+      - name: Checkout fork
         uses: actions/checkout@v4
+
+      - name: Switch source tree to upstream fxfall/ZWRT next
+        run: |
+          git remote add upstream https://github.com/fxfall/ZWRT.git || true
+          git fetch --depth=1 upstream next
+          git checkout --detach FETCH_HEAD
+          SHA=$(git rev-parse HEAD)
+          MSG=$(git log -1 --pretty=%s | tr '\n' ' ')
+          echo "UPSTREAM_SHA=$SHA" >> "$GITHUB_ENV"
+          echo "UPSTREAM_SHORT=${SHA:0:12}" >> "$GITHUB_ENV"
+          echo "UPSTREAM_MSG=$MSG" >> "$GITHUB_ENV"
+          echo "Building upstream $SHA"
+          git log -1 --pretty='%H%n%ci%n%s'
 
       - name: Install build dependencies
         run: |
@@ -53,5 +66,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: g7615av5-${{ github.sha }}
-          name: G7615AV5 sysupgrade ${{ github.sha }}
+          name: G7615AV5 sysupgrade upstream-${{ env.UPSTREAM_SHORT }}
+          body: |
+            Upstream: fxfall/ZWRT next @ ${{ env.UPSTREAM_SHA }}
+            Upstream subject: ${{ env.UPSTREAM_MSG }}
+            Target: zte / zx279133 / DEVICE_zte_g7615av5 (aarch64_cortex-a53)
           files: bin/targets/zte/zx279133/*sysupgrade.bin
