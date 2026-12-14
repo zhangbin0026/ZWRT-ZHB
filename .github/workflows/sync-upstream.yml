@@ -4,6 +4,10 @@ on:
   schedule:
     - cron: '10 20 * * *'   # UTC 20:10 = 北京时间次日 04:10，每天同步一次
   workflow_dispatch:        # 也可在 Actions 页面手动触发
+  push:
+    branches: [next]
+    paths:
+      - .github/workflows/sync-upstream.yml
 
 permissions:
   contents: write
@@ -25,8 +29,9 @@ jobs:
 
       - name: Add upstream remote and fetch
         run: |
-          git remote add upstream https://github.com/fxfall/ZWRT.git
+          git remote add upstream https://github.com/fxfall/ZWRT.git || true
           git fetch upstream next
+          echo "UPSTREAM=$(git rev-parse upstream/next)"
 
       - name: Merge upstream/next into fork next
         run: |
@@ -35,3 +40,4 @@ jobs:
       - name: Push synced next to fork
         run: |
           git push origin next
+          echo "SYNCED_HEAD=$(git rev-parse HEAD)"
