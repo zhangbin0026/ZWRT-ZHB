@@ -6,6 +6,7 @@ on:
     branches: [next]
     paths:
       - .github/workflows/build-g7615av5.yml
+      - .github/release-notes.md
 
 permissions:
   contents: write
@@ -17,6 +18,19 @@ jobs:
     steps:
       - name: Checkout fork
         uses: actions/checkout@v4
+
+      - name: Read Chinese release notes
+        id: notes
+        run: |
+          if [ -f .github/release-notes.md ]; then
+            {
+              echo "body<<RELEASE_EOF"
+              cat .github/release-notes.md
+              echo "RELEASE_EOF"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "body=G7615AV5 sysupgrade" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Switch source tree to upstream fxfall/ZWRT next
         run: |
@@ -66,9 +80,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: g7615av5-${{ github.sha }}
-          name: G7615AV5 sysupgrade upstream-${{ env.UPSTREAM_SHORT }}
+          name: G7615AV5 固件 upstream-${{ env.UPSTREAM_SHORT }}
           body: |
-            Upstream: fxfall/ZWRT next @ ${{ env.UPSTREAM_SHA }}
-            Upstream subject: ${{ env.UPSTREAM_MSG }}
-            Target: zte / zx279133 / DEVICE_zte_g7615av5 (aarch64_cortex-a53)
+            ${{ steps.notes.outputs.body }}
+
+            ---
+            上游基线：fxfall/ZWRT next @ ${{ env.UPSTREAM_SHA }}
+            目标设备：zte / zx279133 / DEVICE_zte_g7615av5（aarch64_cortex-a53）
+            编译提交：${{ github.sha }}
           files: bin/targets/zte/zx279133/*sysupgrade.bin
