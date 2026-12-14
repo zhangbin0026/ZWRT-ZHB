@@ -268,6 +268,7 @@ enum zte_enh_psk_src {
 /* Unified UCI configuration (/etc/config/pon + legacy fallback) */
 struct zte_uci_cfg {
 	bool enabled;
+	bool enabled_set;
 	uint8_t pon_mode;
 	char mode_str[24];
 	char netdev[16];
@@ -608,6 +609,9 @@ struct zte_pon_bin_calib_res {
 int zte_pond_main(int argc, char **argv);
 int zte_ponctl_main(int argc, char **argv);
 int zte_pon_calibrate_main(int argc, char **argv);
+bool zte_pon_calib_lock_acquire(char *lock_dir, size_t lock_sz,
+				bool *owned_out);
+void zte_pon_calib_lock_release(const char *lock_dir, bool owned);
 int zte_ponctl_calibrate_bin_run(const char *blob_path, int bus, bool force,
 				 struct zte_pon_bin_calib_res *res_out);
 
