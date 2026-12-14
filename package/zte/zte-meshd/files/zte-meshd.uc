@@ -1114,6 +1114,8 @@ function sync_transport_config(extra) {
 		wps_gate_1905: !!state.cfg.wps_gate_1905,
 		ieee80211k: !!state.cfg.ieee80211k,
 		ieee80211v: !!state.cfg.ieee80211v,
+		smart_connect: !!state.cfg.smart_connect,
+		tp_token_ssid: state.cfg.tp_token_ssid || '',
 		band_steer: !!state.cfg.band_steer,
 		roam_force: !!state.cfg.roam_force,
 		wifi5_compat: !!state.cfg.wifi5_compat,
@@ -1162,6 +1164,11 @@ function persist_enrolled_peer(mac_raw, vendor, proto, model) {
 		uci.set('zte_mesh', sec, 'cfg_hash', cur_hash);
 		if (!uci.get('zte_mesh', sec, 'paired_at'))
 			uci.set('zte_mesh', sec, 'paired_at', '' + time());
+		if (p_str == 'tplink-easymesh' && !length(uci.get('zte_mesh', 'global', 'tp_token_ssid') || '') &&
+		    length(state.cfg.ssid || '') > 0) {
+			uci.set('zte_mesh', 'global', 'tp_token_ssid', state.cfg.ssid);
+			state.cfg.tp_token_ssid = state.cfg.ssid;
+		}
 		uci.commit('zte_mesh');
 	}
 
@@ -1267,6 +1274,7 @@ function load_config() {
 		encryption_5gh: g.encryption_5gh || g.encryption_5g || g.encryption || 'sae-mixed',
 		hidden: g.hidden == '1',
 		smart_connect: g.smart_connect != '0',
+		tp_token_ssid: g.tp_token_ssid || '',
 		essid_suffix: g.essid_suffix || '-5G',
 		mlo_enable: g.mlo_enable != '0',
 		wifi5_compat: g.wifi5_compat == '1',
@@ -1352,6 +1360,26 @@ function load_config() {
 
 	if (state.role == 'agent' && length(state.cfg.controller_id) == 12 && !length(state.controller_id))
 		state.controller_id = state.cfg.controller_id;
+
+	/* Lock TP-Link pairing token seed once any EasyMesh TP-Link node is enrolled so 2.4G SSID renames preserve 0x53..0x57 PMK */
+	if ((state.role == 'controller' || state.role == 'master') &&
+	    !length(state.cfg.tp_token_ssid) && length(state.cfg.ssid || '') > 0) {
+		let has_tp_enr = false;
+		for (let _nid, _e in (state.cfg.enrolled || {})) {
+			if (_e?.proto == 'tplink-easymesh' || _e?.vendor == 'TP-Link') {
+				has_tp_enr = true;
+				break;
+			}
+		}
+		if (has_tp_enr) {
+			state.cfg.tp_token_ssid = state.cfg.ssid;
+			const u2 = cursor();
+			if (u2.load('zte_mesh')) {
+				u2.set('zte_mesh', 'global', 'tp_token_ssid', state.cfg.ssid);
+				u2.commit('zte_mesh');
+			}
+		}
+	}
 
 	evaluate_schedules();
 	sync_transport_config();
@@ -4596,17 +4624,53 @@ function start_wps_pairing(sec, source, prefer_role) {
 	};
 }
 
+let _status_cache = null;
+let _status_cache_ts = 0;
+let _identity_ts = 0;
+let _triband_cache = null;
+let _triband_ts = 0;
+let _proto_cache = null;
+let _proto_ts = 0;
+
+function invalidate_status_cache(full) {
+	_status_cache = null;
+	_status_cache_ts = 0;
+	if (full) {
+		_identity_ts = 0;
+		_triband_cache = null;
+		_triband_ts = 0;
+		_proto_cache = null;
+		_proto_ts = 0;
+	}
+}
+
 const ubus_methods = {
 	status: {
 		call: function() {
-			detect_identity();
+			const now = mono_time();
+			const pairing_active = (state.pair_until > now) || (state.diag_until > now);
+			if (!pairing_active && _status_cache && (now - _status_cache_ts) >= 0 && (now - _status_cache_ts) < 3)
+				return _status_cache;
+
+			if (!state.node_id || (now - _identity_ts) < 0 || (now - _identity_ts) >= 15) {
+				detect_identity();
+				_identity_ts = now;
+			}
 			const snap = assemble_topology_snapshot();
 			const net_st = bus_call('zte.mesh.net', 'status') || {};
-			const now = mono_time();
 			const rem = +(net_st.pair_remaining || ((state.pair_until > now) ? (state.pair_until - now) : 0));
 			const guest_rem = (state.guest_expire_mono > now) ? (state.guest_expire_mono - now) : 0;
 
-			return {
+			if (_triband_cache == null || (now - _triband_ts) < 0 || (now - _triband_ts) >= 30) {
+				_triband_cache = has_local_triband_5gh();
+				_triband_ts = now;
+			}
+			if (!_proto_cache || (now - _proto_ts) < 0 || (now - _proto_ts) >= 30) {
+				_proto_cache = proto_reg.probe_all(ubus_proxy);
+				_proto_ts = now;
+			}
+
+			const res = {
 				enabled: state.cfg.enabled,
 				arch_mode: state.cfg.arch_mode,
 				role: state.role,
@@ -4628,20 +4692,26 @@ const ubus_methods = {
 				guest_remaining_sec: guest_rem,
 				controller_ip: state.controller_ip || state.ip,
 				local_node_id: state.node_id,
-				has_triband_5gh: has_local_triband_5gh(),
+				has_triband_5gh: _triband_cache,
 				roam_stats: state.roam_stats,
 				fttr: snap.fttr_info,
 				discovered_neighbors: snap.discovered_neighbors,
 				rogue_dhcp_alerts: snap.rogue_dhcp_alerts,
-				protocols: proto_reg.probe_all(ubus_proxy),
+				protocols: _proto_cache,
 				nodes: snap.nodes
 			};
+			if (rem <= 0 && !pairing_active) {
+				_status_cache = res;
+				_status_cache_ts = now;
+			}
+			return res;
 		}
 	},
 
 	wps_press: {
 		args: { source: 'button', seconds: 120, prefer_role: 'auto' },
 		call: function(req) {
+			invalidate_status_cache(false);
 			return start_wps_pairing(
 				+(req.args?.seconds || 120),
 				req.args?.source || 'button',
@@ -4653,6 +4723,7 @@ const ubus_methods = {
 	wps_long_press: {
 		args: { source: 'button' },
 		call: function() {
+			invalidate_status_cache(true);
 			if (state.role == 'agent' && state.cfg.onboard_state == 'bound') {
 				restore_network_backup(true);
 				load_config();
@@ -4673,6 +4744,7 @@ const ubus_methods = {
 
 	stop_pair: {
 		call: function() {
+			invalidate_status_cache(false);
 			state.pair_until = 0;
 			state.pair_mode = 'idle';
 			state.pair_conflict_mac = '';
@@ -4727,6 +4799,7 @@ const ubus_methods = {
 
 	unbind: {
 		call: function() {
+			invalidate_status_cache(true);
 			restore_network_backup(true);
 			load_config();
 			set_wps_led('off');
@@ -5097,6 +5170,7 @@ const ubus_methods = {
 	node_action: {
 		args: { target: '', cmd: '', onu_id: -1 },
 		call: function(req) {
+			invalidate_status_cache(false);
 			const t = lc('' + (req.args?.target ?? ''));
 			const cmd = '' + (req.args?.cmd ?? '');
 
@@ -5272,6 +5346,7 @@ const ubus_methods = {
 	client_action: {
 		args: { mac: '', action: '', node_id: '', cur_bssid: '', target_bssid: '', target_node_id: '', channel: 0, ban_sec: 60, alias: '' },
 		call: function(req) {
+			invalidate_status_cache(false);
 			const cm = lc(trim('' + (req.args?.mac ?? '')));
 			const act = '' + (req.args?.action ?? '');
 			if (!is_valid_mac_colon(cm))
@@ -5477,6 +5552,7 @@ const ubus_methods = {
 	open_pair_window: {
 		args: { seconds: 120 },
 		call: function(req) {
+			invalidate_status_cache(false);
 			return start_wps_pairing(+(req.args?.seconds || 120), 'luci');
 		}
 	},
@@ -5484,7 +5560,9 @@ const ubus_methods = {
 	reload: {
 		args: { meta_only: false, radio_only: false, node_id: '' },
 		call: function(req) {
+			invalidate_status_cache(true);
 			detect_identity();
+			_identity_ts = mono_time();
 			load_config();
 			if (req?.args?.meta_only)
 				return { ok: true };
