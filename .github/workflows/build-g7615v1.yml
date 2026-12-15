@@ -1,0 +1,100 @@
+name: Build G7615 V1 sysupgrade + initramfs
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [next]
+    paths:
+      - .github/workflows/build-g7615v1.yml
+      - .github/release-notes-g7615v1.md
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+
+      - name: Read Chinese release notes
+        id: notes
+        run: |
+          if [ -f .github/release-notes-g7615v1.md ]; then
+            {
+              echo "body<<RELEASE_EOF"
+              cat .github/release-notes-g7615v1.md
+              echo "RELEASE_EOF"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "body=G7615 V1 sysupgrade + initramfs" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Switch source tree to upstream fxfall/ZWRT next
+        run: |
+          git remote add upstream https://github.com/fxfall/ZWRT.git || true
+          git fetch --depth=1 upstream next
+          git checkout --detach FETCH_HEAD
+          SHA=$(git rev-parse HEAD)
+          MSG=$(git log -1 --pretty=%s | tr '\n' ' ')
+          echo "UPSTREAM_SHA=$SHA" >> "$GITHUB_ENV"
+          echo "UPSTREAM_SHORT=${SHA:0:12}" >> "$GITHUB_ENV"
+          echo "UPSTREAM_MSG=$MSG" >> "$GITHUB_ENV"
+          git log -1 --pretty='%H%n%ci%n%s'
+
+      - name: Install build dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y build-essential clang flex bison g++ gawk \
+            gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
+            python3-setuptools rsync unzip zlib1g-dev libxml-parser-perl \
+            libjson-perl
+
+      - name: Update feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Select target device (zte / zx279133 / zte_g7615)
+        run: |
+          cat > .config <<'EOF'
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615=y
+          CONFIG_TARGET_ROOTFS_INITRAMFS=y
+          EOF
+          make defconfig
+          echo "=== selected target ==="
+          grep -E 'CONFIG_TARGET_(PROFILE|ARCH_PACKAGES|BOARD|SUBTARGET)|DEVICE_zte_g7615=|CONFIG_TARGET_ROOTFS_INITRAMFS' .config
+
+      - name: Compile firmware
+        run: make -j"$(nproc)"
+
+      - name: List generated images
+        run: ls -l bin/targets/zte/zx279133/ || true
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: g7615v1-firmware
+          path: |
+            bin/targets/zte/zx279133/*zte_g7615-squashfs-sysupgrade.bin
+            bin/targets/zte/zx279133/*zte_g7615-initramfs.itb
+          if-no-files-found: warn
+
+      - name: Publish firmware to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: g7615v1-${{ github.sha }}
+          name: G7615 V1 固件 upstream-${{ env.UPSTREAM_SHORT }}
+          body: |
+            ${{ steps.notes.outputs.body }}
+
+            ---
+            上游基线：fxfall/ZWRT next @ ${{ env.UPSTREAM_SHA }}
+            编译提交：${{ github.sha }}
+          files: |
+            bin/targets/zte/zx279133/*zte_g7615-squashfs-sysupgrade.bin
+            bin/targets/zte/zx279133/*zte_g7615-initramfs.itb
