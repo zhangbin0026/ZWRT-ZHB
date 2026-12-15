@@ -2,6 +2,7 @@ name: Sync upstream ZWRT
 
 # 立即同步：修改本文件任意一行并推送到 next 即可触发一次同步
 # 注：GITHUB_TOKEN 无法推送 .github/workflows/ 变更，所以合并后 .github 保持 fork 自己那一份
+# 最近一次手动触发：2026-12-15 同步上游 85b130b6
 on:
   schedule:
     - cron: '10 20 * * *'   # UTC 20:10 = 北京时间次日 04:10，每天同步一次
