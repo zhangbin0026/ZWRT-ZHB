@@ -1,6 +1,7 @@
 name: Sync upstream ZWRT
 
 # 立即同步：修改本文件任意一行并推送到 next 即可触发一次同步
+# 注：若同时有其它提交入队，GitHub Actions 的 push 可能被拒（non-fast-forward），重推本文件即可
 on:
   schedule:
     - cron: '10 20 * * *'   # UTC 20:10 = 北京时间次日 04:10，每天同步一次
@@ -40,5 +41,6 @@ jobs:
 
       - name: Push synced next to fork
         run: |
+          git pull --rebase origin next || true
           git push origin next
           echo "SYNCED_HEAD=$(git rev-parse HEAD)"
