@@ -1,7 +1,7 @@
 name: Sync upstream ZWRT
 
 # 立即同步：修改本文件任意一行并推送到 next 即可触发一次同步
-# 注：若同时有其它提交入队，GitHub Actions 的 push 可能被拒（non-fast-forward），重推本文件即可
+# 注：GITHUB_TOKEN 无法推送 .github/workflows/ 变更，所以合并后 .github 保持 fork 自己那一份
 on:
   schedule:
     - cron: '10 20 * * *'   # UTC 20:10 = 北京时间次日 04:10，每天同步一次
@@ -17,7 +17,7 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout fork next
         uses: actions/checkout@v4
@@ -37,10 +37,16 @@ jobs:
 
       - name: Merge upstream/next into fork next
         run: |
+          BASE=$(git rev-parse HEAD)
           git merge --no-edit upstream/next
+          # 保留 fork 自己的 .github（GITHUB_TOKEN 无权推送 workflow 变更）
+          git checkout "$BASE" -- .github
+          if ! git diff --cached --quiet; then
+            git commit --amend --no-edit
+          fi
+          git log -1 --pretty='%H %s'
 
       - name: Push synced next to fork
         run: |
-          git pull --rebase origin next || true
-          git push origin next
+          git push origin HEAD:next
           echo "SYNCED_HEAD=$(git rev-parse HEAD)"
