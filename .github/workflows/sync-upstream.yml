@@ -1,5 +1,6 @@
 name: Sync upstream ZWRT
 
+# 立即同步：修改本文件任意一行并推送到 next 即可触发一次同步
 on:
   schedule:
     - cron: '10 20 * * *'   # UTC 20:10 = 北京时间次日 04:10，每天同步一次
