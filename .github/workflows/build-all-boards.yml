@@ -1,0 +1,127 @@
+name: Build ZWRT 3 boards (G7615AV5 / G7615 V1 / G7715V5)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [next]
+    paths:
+      - .github/workflows/build-all-boards.yml
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM_OWNER: fxfall
+  UPSTREAM_REPO: ZWRT
+  UPSTREAM_SHA: 49a006e215f17315f58e7c01d366c22ca9d7705a
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: g7615av5
+            model: ZXHN G7615AV5
+            device: zte_g7615av5
+            initramfs: n
+            note: "ZX279133 FTTR 主网关，上游已实机验收。产物为 sysupgrade。"
+            artifacts: |
+              bin/targets/zte/zx279133/*zte_g7615av5-*sysupgrade.bin
+
+          - name: g7615v1
+            model: ZXHN G7615 V1
+            device: zte_g7615
+            initramfs: y
+            note: "ZX279132 CU/CT，上游标注测试/未实机验证。sysupgrade 为 Syzygy 双 UBI 布局，原厂 U-Boot 下直刷会砖，需先装 Syzygy U-Boot；原厂场景只用 initramfs.itb 走内存引导。"
+            artifacts: |
+              bin/targets/zte/zx279133/*zte_g7615-squashfs-sysupgrade.bin
+              bin/targets/zte/zx279133/*zte_g7615-initramfs.itb
+
+          - name: g7715v5
+            model: ZXHN G7715V5
+            device: zte_g7715v5
+            initramfs: n
+            note: "ZX279133 Wi-Fi 7 FTTR，持久化 NAND/PON/USB 已实机验证，QCN9224 Wi-Fi 7 仍待修。"
+            artifacts: |
+              bin/targets/zte/zx279133/*zte_g7715v5-*sysupgrade.bin
+
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+
+      - name: Pin upstream source
+        id: meta
+        run: |
+          git remote add upstream "https://github.com/${UPSTREAM_OWNER}/${UPSTREAM_REPO}.git" || true
+          if ! git fetch --depth=1 upstream "${UPSTREAM_SHA}"; then
+            git fetch --depth=1 upstream next
+          fi
+          git checkout --detach FETCH_HEAD
+          SHA=$(git rev-parse HEAD)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "short=$(echo "$SHA" | cut -c1-12)" >> "$GITHUB_OUTPUT"
+          echo "=== source commit ==="
+          git log -1 --pretty='%H%n%ci%n%s'
+          if [ "$SHA" != "${UPSTREAM_SHA}" ]; then
+            echo "::warning::got $SHA, expected ${UPSTREAM_SHA}"
+          fi
+
+      - name: Install build dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y build-essential clang flex bison g++ gawk \
+            gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
+            python3-setuptools rsync unzip zlib1g-dev libxml-parser-perl \
+            libjson-perl
+
+      - name: Update feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure device ${{ matrix.device }}
+        run: |
+          cat > .config <<EOF
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_${{ matrix.device }}=y
+          CONFIG_TARGET_ROOTFS_INITRAMFS=${{ matrix.initramfs }}
+          EOF
+          make defconfig
+          echo "=== effective config ==="
+          grep -E 'CONFIG_TARGET_zte_zx279133_DEVICE_|CONFIG_TARGET_ROOTFS_INITRAMFS' .config
+
+      - name: Download sources
+        run: make download -j8 || true
+
+      - name: Compile firmware
+        run: make -j"$(nproc)" || make -j1 V=s
+
+      - name: List generated images
+        run: ls -l bin/targets/zte/zx279133/ || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}-${{ steps.meta.outputs.short }}
+          path: ${{ matrix.artifacts }}
+          if-no-files-found: error
+
+      - name: Publish to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ matrix.name }}-${{ steps.meta.outputs.short }}
+          name: ${{ matrix.model }} 固件 upstream-${{ steps.meta.outputs.short }}
+          body: |
+            **${{ matrix.model }}**（device `${{ matrix.device }}`）
+
+            ${{ matrix.note }}
+
+            ---
+            上游基线：fxfall/ZWRT next @ ${{ steps.meta.outputs.sha }}
+            编译提交：${{ github.sha }}
+          files: ${{ matrix.artifacts }}
+          fail_on_unmatched_files: true
