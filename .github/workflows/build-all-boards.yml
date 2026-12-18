@@ -13,7 +13,7 @@ permissions:
 env:
   UPSTREAM_OWNER: fxfall
   UPSTREAM_REPO: ZWRT
-  UPSTREAM_SHA: 49a006e215f17315f58e7c01d366c22ca9d7705a
+  UPSTREAM_SHA: 7ed52d73613356e5d33b78e6d1561c721df80dd1
 
 jobs:
   build:
@@ -43,10 +43,11 @@ jobs:
           - name: g7715v5
             model: ZXHN G7715V5
             device: zte_g7715v5
-            initramfs: n
-            note: "ZX279133 Wi-Fi 7 FTTR，持久化 NAND/PON/USB 已实机验证，QCN9224 Wi-Fi 7 仍待修。"
+            initramfs: y
+            note: "ZX279133 Wi-Fi 7 FTTR，持久化 NAND/PON/USB 已实机验证，QCN9224 Wi-Fi 7 仍待修。同时产出 initramfs.itb 供首次 TTL 内存引导。"
             artifacts: |
               bin/targets/zte/zx279133/*zte_g7715v5-*sysupgrade.bin
+              bin/targets/zte/zx279133/*zte_g7715v5-*initramfs*
 
     steps:
       - name: Checkout fork
