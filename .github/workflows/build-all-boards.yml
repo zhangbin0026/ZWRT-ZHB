@@ -13,7 +13,7 @@ permissions:
 env:
   UPSTREAM_OWNER: fxfall
   UPSTREAM_REPO: ZWRT
-  UPSTREAM_SHA: 0f8fe738674b65c1544e6c09c7322e60adbb2692
+  UPSTREAM_SHA: f9fbf5f1c5efce98fa04387b92cb9e200fd30aa5
 
 jobs:
   build:
@@ -35,7 +35,7 @@ jobs:
             model: ZXHN G7615 V1
             device: zte_g7615
             initramfs: y
-            note: "ZX279132 CU/CT，上游标注测试/未实机验证。sysupgrade 为 Syzygy 双 UBI 布局，原厂 U-Boot 下直刷会砖，需先装 Syzygy U-Boot；原厂场景只用 initramfs.itb 走内存引导。"
+            note: "ZX279132 CU/CT。sysupgrade 为 Syzygy 双 UBI 布局，原厂 U-Boot 下直刷会砖，需先装 Syzygy U-Boot；原厂场景只用 initramfs.itb 走内存引导。"
             artifacts: |
               bin/targets/zte/zx279133/*zte_g7615-squashfs-sysupgrade.bin
               bin/targets/zte/zx279133/*zte_g7615-initramfs.itb
