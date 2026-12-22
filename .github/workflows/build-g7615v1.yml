@@ -44,6 +44,16 @@ jobs:
           echo "UPSTREAM_MSG=$MSG" >> "$GITHUB_ENV"
           git log -1 --pretty='%H%n%ci%n%s'
 
+      - name: Add MaoFan theme packages
+        run: |
+          git clone --depth=1 https://github.com/huladabang/luci-theme-maofan /tmp/luci-theme-maofan
+          mkdir -p package/maofan
+          cp -a /tmp/luci-theme-maofan/packages/luci-theme-maofan \
+                /tmp/luci-theme-maofan/packages/luci-app-maofan \
+                /tmp/luci-theme-maofan/packages/maofan-data \
+                /tmp/luci-theme-maofan/packages/maofan-stun package/maofan/
+          ls -1 package/maofan
+
       - name: Install build dependencies
         run: |
           sudo apt update
@@ -64,10 +74,22 @@ jobs:
           CONFIG_TARGET_zte_zx279133=y
           CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615=y
           CONFIG_TARGET_ROOTFS_INITRAMFS=y
+          CONFIG_PACKAGE_luci-base=y
+          CONFIG_PACKAGE_luci-app-zmesh=y
+          CONFIG_PACKAGE_luci-theme-maofan=y
+          CONFIG_PACKAGE_luci-app-maofan=y
+          CONFIG_PACKAGE_maofan-data=y
+          CONFIG_PACKAGE_maofan-stun=y
+          CONFIG_PACKAGE_nlbwmon=y
+          CONFIG_PACKAGE_zmeshd=y
+          CONFIG_PACKAGE_zmesh-ctl=y
+          CONFIG_PACKAGE_zmeshd-ir=y
           EOF
           make defconfig
           echo "=== selected target ==="
           grep -E 'CONFIG_TARGET_(PROFILE|ARCH_PACKAGES|BOARD|SUBTARGET)|DEVICE_zte_g7615=|CONFIG_TARGET_ROOTFS_INITRAMFS' .config
+          echo "=== extra packages ==="
+          grep -E '^CONFIG_PACKAGE_(zmesh|luci-app-zmesh|luci-theme-maofan|luci-app-maofan|maofan-data|maofan-stun|nlbwmon)' .config || true
 
       - name: Compile firmware
         run: make -j"$(nproc)"
