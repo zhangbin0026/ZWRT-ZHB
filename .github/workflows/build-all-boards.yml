@@ -13,7 +13,7 @@ permissions:
 env:
   UPSTREAM_OWNER: fxfall
   UPSTREAM_REPO: ZWRT
-  UPSTREAM_SHA: 99ebd60b14833dc3a85fc7e2ca95643083d6b620
+  UPSTREAM_SHA: b1888ecfe49c87cde5e5c487a709d0db0d5e66ad
 
 jobs:
   build:
