@@ -13,8 +13,8 @@ permissions:
 env:
   UPSTREAM_OWNER: fxfall
   UPSTREAM_REPO: ZWRT
-  UPSTREAM_SHA: 2160be0eda980bd2a0a65b8e88df69c853af331c
-  BUILD_SUFFIX: "-oc"
+  UPSTREAM_SHA: b84c1f08517bb81096792ef3d96eae0b915605d7
+  BUILD_SUFFIX: "-oc-wfs"
 
 jobs:
   build:
@@ -28,7 +28,7 @@ jobs:
             model: ZXHN G7615AV5
             device: zte_g7615av5
             initramfs: n
-            note: "ZX279133 FTTR 主网关，上游已实机验收。产物为 sysupgrade。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板。"
+            note: "ZX279133 FTTR 主网关，上游已实机验收。产物为 sysupgrade。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板 + WiFi 定时开关（wifischedule）。"
             artifacts: |
               bin/targets/zte/zx279133/*zte_g7615av5-*sysupgrade.bin
 
@@ -36,7 +36,7 @@ jobs:
             model: ZXHN G7615 V1
             device: zte_g7615
             initramfs: y
-            note: "ZX279132 CU/CT。sysupgrade 为 Syzygy 双 UBI 布局，原厂 U-Boot 下直刷会砖，需先装 Syzygy U-Boot；原厂场景只用 initramfs.itb 走内存引导。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板（含 1600 MHz CPU OPP）。"
+            note: "ZX279132 CU/CT。sysupgrade 为 Syzygy 双 UBI 布局，原厂 U-Boot 下直刷会砖，需先装 Syzygy U-Boot；原厂场景只用 initramfs.itb 走内存引导。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板（含 1600 MHz CPU OPP）+ WiFi 定时开关（wifischedule，LuCI 里按周/时段自动开呭）。"
             artifacts: |
               bin/targets/zte/zx279133/*zte_g7615-squashfs-sysupgrade.bin
               bin/targets/zte/zx279133/*zte_g7615-initramfs.itb
@@ -45,7 +45,7 @@ jobs:
             model: ZXHN G7715V5
             device: zte_g7715v5
             initramfs: y
-            note: "ZX279133 Wi-Fi 7 FTTR，持久化 NAND/PON/USB 已实机验证，QCN9224 Wi-Fi 7 仍待修。同时产出 initramfs.itb 供首次 TTL 内存引导。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板。"
+            note: "ZX279133 Wi-Fi 7 FTTR，持久化 NAND/PON/USB 已实机验证，QCN9224 Wi-Fi 7 仍待修。同时产出 initramfs.itb 供首次 TTL 内存引导。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板 + WiFi 定时开关（wifischedule）。"
             artifacts: |
               bin/targets/zte/zx279133/*zte_g7715v5-*sysupgrade.bin
               bin/targets/zte/zx279133/*zte_g7715v5-*initramfs*
@@ -109,6 +109,8 @@ jobs:
           CONFIG_PACKAGE_maofan-data=y
           CONFIG_PACKAGE_maofan-stun=y
           CONFIG_PACKAGE_nlbwmon=y
+          CONFIG_PACKAGE_wifischedule=y
+          CONFIG_PACKAGE_luci-app-wifischedule=y
           CONFIG_PACKAGE_zmeshd=y
           CONFIG_PACKAGE_zmesh-ctl=y
           CONFIG_PACKAGE_zmeshd-ir=y
@@ -117,7 +119,7 @@ jobs:
           echo "=== effective config ==="
           grep -E 'CONFIG_TARGET_zte_zx279133_DEVICE_|CONFIG_TARGET_ROOTFS_INITRAMFS' .config
           echo "=== extra packages ==="
-          grep -E '^CONFIG_PACKAGE_(zte-oc|luci-app-zte-oc|zmesh|luci-app-zmesh|luci-theme-maofan|luci-app-maofan|maofan-data|maofan-stun|nlbwmon)' .config || true
+          grep -E '^CONFIG_PACKAGE_(zte-oc|luci-app-zte-oc|zmesh|luci-app-zmesh|luci-theme-maofan|luci-app-maofan|maofan-data|maofan-stun|nlbwmon|wifischedule|luci-app-wifischedule)' .config || true
 
       - name: Download sources
         run: make download -j8 || true
