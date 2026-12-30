@@ -1,4 +1,4 @@
-name: Build ZWRT G7615 V1 (ZX279132)
+name: Build ZWRT 3 boards (G7615AV5 / G7615 V1 / G7715V5)
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ permissions:
 env:
   UPSTREAM_OWNER: fxfall
   UPSTREAM_REPO: ZWRT
-  UPSTREAM_SHA: c5764c3e848919c5e3c1ffaf8b5f1630f5f5dc76
+  UPSTREAM_SHA: af142b2aeb8c3f26bc2f4261a83f60b0b689b94e
   BUILD_SUFFIX: "-oc-wfs"
 
 jobs:
@@ -24,14 +24,31 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: g7615av5
+            model: ZXHN G7615AV5
+            device: zte_g7615av5
+            initramfs: n
+            note: "ZX279133 FTTR 主网关，上游已实机验收。产物为 sysupgrade。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板 + WiFi 定时开关（wifischedule）。本轮含 MT7916 OF eeprom-file 校准绑定、mt7915 WOE 强化与 npu-host FDB 修正。"
+            artifacts: |
+              bin/targets/zte/zx279133/*zte_g7615av5-*sysupgrade.bin
+
           - name: g7615v1
             model: ZXHN G7615 V1
             device: zte_g7615
             initramfs: y
-            note: "ZX279132 CU/CT。sysupgrade 为 Syzygy 双 UBI 布局，原厂 U-Boot 下直刷会砖，需先装 Syzygy U-Boot；原厂场景只用 initramfs.itb 走内存引导。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板（含 1600 MHz CPU OPP）+ WiFi 定时开关（wifischedule，LuCI 里按周/时段自动开关）。本轮新增上游 ZX279132 WOE TX 触发超时 10ms→50µs。"
+            note: "ZX279132 CU/CT。sysupgrade 为 Syzygy 双 UBI 布局，原厂 U-Boot 下直刷会砖，需先装 Syzygy U-Boot；原厂场景只用 initramfs.itb 走内存引导。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板（含 1600 MHz CPU OPP）+ WiFi 定时开关（wifischedule，LuCI 里按周/时段自动开关）。本轮新增 pcie0 MT7916 OF eeprom-file 绑定（加载原厂 EEPROM）与 CT105 UX3326 诊断。"
             artifacts: |
               bin/targets/zte/zx279133/*zte_g7615-squashfs-sysupgrade.bin
               bin/targets/zte/zx279133/*zte_g7615-initramfs.itb
+
+          - name: g7715v5
+            model: ZXHN G7715V5
+            device: zte_g7715v5
+            initramfs: y
+            note: "ZX279133 Wi-Fi 7 FTTR，持久化 NAND/PON/USB 已实机验证，QCN9224 Wi-Fi 7 仍待修。同时产出 initramfs.itb 供首次 TTL 内存引导。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板 + WiFi 定时开关（wifischedule）。本轮含 mt7996 WOE/TX ring 复位与按频段 station index、EasyMesh 4-addr WDS 回传。"
+            artifacts: |
+              bin/targets/zte/zx279133/*zte_g7715v5-*sysupgrade.bin
+              bin/targets/zte/zx279133/*zte_g7715v5-*initramfs*
 
     steps:
       - name: Checkout fork
