@@ -4,6 +4,7 @@ name: Sync upstream ZWRT
 # 注：GITHUB_TOKEN 无法推送 .github/workflows/ 变更，所以同步时 .github 保持 fork 自己那一份
 # 2026-12-31 起上游删除 next 分支、只剩 master，且 master 与 fork 旧历史无共同祖先
 #   → 不再 merge，改为「整树对齐 upstream/master，保留 fork .github」，父提交仍是 fork 自己的 HEAD
+# 关键：必须先把上游树的 .github 从索引里整目录摘掉，否则上游独有的 workflow 会以新增身份进提交而 push 被拒
 # 最近一次：2027-01-01 对齐上游 master 719bd462
 
 on:
@@ -42,14 +43,17 @@ jobs:
 
       - name: Align tree with upstream/master, keep fork .github
         run: |
+          set -e
           BASE=$(git rev-parse HEAD)
           git reset --hard "$BASE"
           git read-tree "$UPSTREAM"
+          git rm -r -q --cached .github || true
           git checkout "$BASE" -- .github
           echo "=== changes vs fork HEAD ==="
           git diff --cached --shortstat "$BASE"
           if git diff --cached --name-only | grep -q '^\.github/'; then
-            echo "::error::.github would change; GITHUB_TOKEN cannot push it"
+            echo "::error::.github still differs; GITHUB_TOKEN cannot push it"
+            git diff --cached --name-only | grep '^\.github/' | head -20
             exit 1
           fi
           git commit -m "sync: align tree with upstream master ${UPSTREAM:0:12}, keep fork .github"
