@@ -1146,7 +1146,7 @@ static int zx201_dba_commit_bwmap(struct fttr_ctx *ctx,
 {
 	uint32_t cbas = 0;
 	const char *stage = "cpu_claim";
-	int rc = -EBUSY;
+	int rc, release_rc;
 
 	if (count <= 0)
 		return -EINVAL;
@@ -1155,7 +1155,10 @@ static int zx201_dba_commit_bwmap(struct fttr_ctx *ctx,
 		return -EBUSY;
 
 	/* Take CPU ownership of GPON TDMDBA BWmap (tdmdba_bwm_req: 0x030aca BIT1=req_bwm) */
-	(void)zx201_reg_write(ctx, ZX201_REG_DBA_CPU_CTRL, 0x00000002U);
+	rc = zx201_reg_write(ctx, ZX201_REG_DBA_CPU_CTRL, 0x00000002U);
+	if (rc < 0)
+		goto release;
+	rc = -EBUSY;
 	if (!zx201_dba_wait(ctx, ZX201_REG_DBA_CHS, 1U, 1U))
 		goto release;
 
@@ -1192,16 +1195,21 @@ static int zx201_dba_commit_bwmap(struct fttr_ctx *ctx,
 			goto release;
 	}
 
-	(void)zx201_reg_write(ctx, cyc_reg, (uint32_t)cycles);
+	stage = "write_cycles";
+	rc = zx201_reg_write(ctx, cyc_reg, (uint32_t)cycles);
+	if (rc < 0)
+		goto release;
 	/* dba_cbac (0x030a44): BIT8=swovr (atomic map switch), BIT0=cbae (enable) */
-	(void)zx201_reg_write(ctx, ZX201_REG_DBA_CBAC, 0x00010101U);
-	ctx->dba_active = true;
-	ctx->dba_fail_streak = 0;
-	rc = 0;
+	stage = "switch_bwmap";
+	rc = zx201_reg_write(ctx, ZX201_REG_DBA_CBAC, 0x00010101U);
 
 release:
-	/* Release BWmap bus back to hardware DTX (tdmdba_bwm_opt_done: 0x030aca=0) */
-	(void)zx201_reg_write(ctx, ZX201_REG_DBA_CPU_CTRL, 0x00000000U);
+	/* Always return the bus to DTX, preserving any earlier error. */
+	release_rc = zx201_reg_write(ctx, ZX201_REG_DBA_CPU_CTRL, 0x00000000U);
+	if (!rc && release_rc < 0) {
+		stage = "cpu_release";
+		rc = release_rc;
+	}
 	if (rc < 0) {
 		ctx->dba_active = false;
 		if (ctx->dba_fail_streak < 255U)
@@ -1209,6 +1217,9 @@ release:
 		fprintf(stderr, "zte-fttrd: BWmap commit failed (%d) stage=%s streak=%u\n",
 			rc, stage, ctx->dba_fail_streak);
 		zx201_dba_try_recover(ctx);
+	} else {
+		ctx->dba_active = true;
+		ctx->dba_fail_streak = 0;
 	}
 	return rc;
 }
@@ -2421,7 +2432,7 @@ static void zx201_dba_rebuild_steady_map(struct fttr_ctx *ctx)
 static void zx201_dba_open_quiet_window(struct fttr_ctx *ctx, uint16_t alloc_id,
 					bool is_sn, bool alt)
 {
-	/* Factory Sub_GponRangingWndBuild (xpondrvARM32.bin @ 0x20cb5c + 0x26f3c8) 4-entry QW:
+	/* GPON ranging quiet window (4-entry BWmap):
 	 * Entry 0 (Frame 0):   0x850ff000 (FIRST|RANG_WIN|END_OF_FRM, 30..19439)
 	 * Entry 1 (Frame 1a):  0x040ff000 (RANG_WIN, 0..14200)
 	 * Entry 2 (Frame 1b):  SN_Request / Ranging_Request (14201..14213)

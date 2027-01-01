@@ -28,6 +28,8 @@ static bool append_node_clients_json(const struct zmesh_remote_sta *clients,
 		const struct zmesh_client_ir *ci = &clients[c].info;
 		char smac[18], sbss[18], cip[64], chost[128], ctype[24];
 		char cband[24], cvap[32], cport[32], cphy[32];
+		char extra[64] = "";
+		uint8_t data = clients[c].metric_caps;
 		int sig = ci->signal_dbm;
 		int n;
 
@@ -35,6 +37,14 @@ static bool append_node_clients_json(const struct zmesh_remote_sta *clients,
 		if ((clients[c].source_mask & (ZMESH_CLI_SRC_OEM_WIFI | ZMESH_CLI_SRC_OEM_WIRED)) == 0U &&
 		    now_ms > clients[c].signal_ms + ZMESH_SIGNAL_STALE_MS)
 			sig = 0;
+		if (data && clients[c].metrics_ms && now_ms >= clients[c].metrics_ms &&
+		    now_ms - clients[c].metrics_ms <= ZMESH_SIGNAL_STALE_MS &&
+		    strcmp(ci->conn_type, "wired") != 0)
+			(void)snprintf(extra, sizeof(extra),
+				       ",\"wifi_gen\":%u,\"kv_11k\":%s,\"kv_11v\":%s",
+				       (unsigned)(data & ZMESH_STA_GEN_MASK),
+				       (data & ZMESH_STA_RRM) ? "true" : "false",
+				       (data & ZMESH_STA_BTM) ? "true" : "false");
 		zmesh_format_mac(ci->mac, smac);
 		zmesh_format_mac(ci->bssid, sbss);
 		zmesh_json_escape(cip, sizeof(cip), ci->ip);
@@ -50,12 +60,12 @@ static bool append_node_clients_json(const struct zmesh_remote_sta *clients,
 			     "\"hostname\":\"%s\",\"conn_type\":\"%s\",\"band\":\"%s\","
 			     "\"vap_role\":\"%s\",\"port_label\":\"%s\",\"phy_mode\":\"%s\","
 			     "\"signal\":%d,\"tx_mbps\":%u,\"rx_mbps\":%u,"
-			     "\"online_sec\":%u,\"roam_count\":%u}",
+			     "\"online_sec\":%u,\"roam_count\":%u%s}",
 			     (c > 0U) ? "," : "", smac, sbss, cip,
 			     chost, ctype, cband, cvap, cport, cphy,
 			     sig, (unsigned)ci->tx_mbps,
 			     (unsigned)ci->rx_mbps, (unsigned)ci->online_sec,
-			     (unsigned)ci->roam_count);
+			     (unsigned)ci->roam_count, extra);
 		if (n < 0 || pos + 8U >= out_sz || (size_t)n >= out_sz - pos - 8U) {
 			out[pos] = '\0';
 			break;
@@ -936,7 +946,7 @@ static void rpc_handle_roam_trigger(struct zmeshd_state *st, const char *req,
 	bool force_hard = false;
 	const char *dst_ssid;
 	size_t ccnt, ci;
-	int tmr_iv = 0, hooks;
+	int tmr_iv = 0, hooks, channel;
 	uint64_t now_ms = zmesh_mono_ms();
 	zmesh_err_t rc;
 
@@ -981,7 +991,14 @@ static void rpc_handle_roam_trigger(struct zmeshd_state *st, const char *req,
 	else
 		rreq.disassoc_timer = force_hard ? 100U : 0U;
 
-	rreq.dst_channel = bssid_channel(st, rreq.dst_bssid);
+	channel = bssid_channel(st, rreq.dst_bssid, NULL);
+	if (channel < 0) {
+		(void)snprintf(resp, resp_sz,
+			       "{\"jsonrpc\":\"2.0\",\"result\":{\"ok\":false,\"sta_mac\":\"%s\","
+			       "\"error\":\"target_unavailable\",\"frames_sent\":0}}\n", esta);
+		return;
+	}
+	rreq.dst_channel = (uint8_t)channel;
 	dst_ssid = st->intent.ssid;
 	ccnt = zmeshd_collect_roam_cand_pool(st);
 	for (ci = 0U; ci < ccnt; ++ci) {
@@ -1512,8 +1529,24 @@ static void rpc_handle_node_action(struct zmeshd_state *st, const char *req,
 					if (kind == ZMESH_ACT_STEER && act_ir.steer_flags == 0U)
 						act_ir.steer_flags = st->roam_cfg.roam_force ?
 							ZMESH_STEER_F_HARD : ZMESH_STEER_F_SOFT;
-					if (kind == ZMESH_ACT_STEER && act_ir.channel == 0U)
-						act_ir.channel = bssid_channel(st, act_ir.target_bssid);
+					if (kind == ZMESH_ACT_STEER) {
+						int target_band;
+						int channel = bssid_channel(st, act_ir.target_bssid,
+									    &target_band);
+
+						if (channel < 0) {
+							err_str = "target_unavailable";
+							break;
+						}
+						if (act_ir.channel == 0U)
+							act_ir.channel = (uint8_t)channel;
+						if (target_band >= 0 &&
+						    !zmesh_is_valid_primary_channel((uint8_t)target_band,
+										    act_ir.channel)) {
+							err_str = "target_channel_unknown";
+							break;
+						}
+					}
 
 					build_host_api(st, &host);
 					rc = zmeshd_ir_exec_action(&st->ir, &host,

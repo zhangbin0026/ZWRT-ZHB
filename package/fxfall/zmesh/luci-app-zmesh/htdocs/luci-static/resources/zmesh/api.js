@@ -455,6 +455,18 @@ function pill(tone, text) {
 	return E('span', { 'class': 'zmesh-pill zmesh-pill-' + tone }, [ String(text == null ? '' : text) ]);
 }
 
+function ftRuntimePill(re, showMdid) {
+	if (re.effective_11r === true) {
+		var domain = showMdid && re.mdid ? ' · MDID ' + String(re.mdid).toUpperCase() : '';
+		return pill('ok', _('Runtime 802.11r: Active') + domain);
+	}
+	if (re.effective_11r === false)
+		return pill('muted', _('Runtime 802.11r: Disabled'));
+	if (re.ft_block_reason === 'mixed')
+		return pill('warn', _('Runtime 802.11r: Partially active'));
+	return pill('muted', _('Runtime 802.11r: Unknown'));
+}
+
 function formatHostUrl(ip, path) {
 	var s = String(ip || '').trim();
 	if (!s || s === '0.0.0.0' || s === '::' || s === 'DHCP' || s.indexOf('L2-') === 0)
@@ -1863,6 +1875,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 			return;
 		var startClientX = 0, startClientY = 0, startPt = null, startRect = null;
 		var moved = false, active = false, timer = null, ghost = null;
+		var pointerId = null;
 		hit.style.cursor = 'grab';
 		hit.style.touchAction = 'none';
 		function cancelTimer() {
@@ -1885,6 +1898,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 		function cleanup() {
 			active = false;
 			cancelTimer();
+			window.removeEventListener('pointerdown', onExtraTouch, { capture: true });
 			window.removeEventListener('pointermove', onMove);
 			window.removeEventListener('pointerup', onUp);
 			window.removeEventListener('pointercancel', onUp);
@@ -1893,9 +1907,10 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 			removeGhost();
 		}
 		function onDown(ev) {
-			if (activeTopoDrag || (ev.button !== undefined && ev.button !== 0))
+			if (active || activeTopoDrag || ev.isPrimary === false || (ev.button !== undefined && ev.button !== 0))
 				return;
 			active = true;
+			pointerId = ev.pointerId;
 			startClientX = ev.clientX;
 			startClientY = ev.clientY;
 			startPt = toSvg(ev.clientX, ev.clientY);
@@ -1916,14 +1931,21 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 					}
 				}, LONG_PRESS_MS);
 			}
+			if (ev.pointerType === 'touch')
+				window.addEventListener('pointerdown', onExtraTouch, { capture: true });
 			window.addEventListener('pointermove', onMove, { passive: false });
 			window.addEventListener('pointerup', onUp);
 			window.addEventListener('pointercancel', onUp);
 			if (ev.cancelable)
 				ev.preventDefault();
 		}
+		/* A second finger anywhere ends the single-touch room gesture. */
+		function onExtraTouch(ev) {
+			if (ev.pointerType === 'touch' && ev.pointerId !== pointerId)
+				finish(false);
+		}
 		function onMove(ev2) {
-			if (!active)
+			if (!active || ev2.pointerId !== pointerId)
 				return;
 			var dClient = Math.abs(ev2.clientX - startClientX) + Math.abs(ev2.clientY - startClientY);
 			if (!moved && dClient < 4)
@@ -1951,7 +1973,11 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 			if (ev2.cancelable)
 				ev2.preventDefault();
 		}
-		function onUp() {
+		function onUp(ev) {
+			if (ev.pointerId === pointerId)
+				finish(ev.type === 'pointerup');
+		}
+		function finish(commit) {
 			if (!active)
 				return;
 			cleanup();
@@ -1961,7 +1987,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 			var dy = Number(hit.getAttribute('y')) - startRect.y;
 			hit.setAttribute('x', String(startRect.x));
 			hit.setAttribute('y', String(startRect.y));
-			if (moved && typeof opts.onRoomMoved === 'function' && (Math.abs(dx) > 1 || Math.abs(dy) > 1))
+			if (commit && moved && typeof opts.onRoomMoved === 'function' && (Math.abs(dx) > 1 || Math.abs(dy) > 1))
 				opts.onRoomMoved(rid, dx, dy);
 		}
 		hit.addEventListener('pointerdown', onDown);
@@ -3957,6 +3983,7 @@ return baseclass.extend({
 	getDashboard: callGetDashboard,
 	getConfig: callGetConfig,
 	getRoamStatus: callGetRoamStatus,
+	ftRuntimePill: ftRuntimePill,
 	getDiag: callGetDiag,
 	saveQuick: callSaveQuick,
 	saveNodeOverride: callSaveNodeOverride,
