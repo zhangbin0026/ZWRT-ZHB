@@ -1,5 +1,8 @@
 name: Build ZWRT 3 boards (G7615AV5 / G7615 V1 / G7715V5)
 
+# 上游 2026-12-31 将 next 删除、只剩 master（新主线，与旧历史无共同祖先）
+# V1 在 master 上已归到 zx279132 子目标（Device/zte_g7615，Syzygy 双 UBI），产物目录也随之变成 bin/targets/zte/zx279132/
+
 on:
   workflow_dispatch:
   push:
@@ -13,7 +16,7 @@ permissions:
 env:
   UPSTREAM_OWNER: fxfall
   UPSTREAM_REPO: ZWRT
-  UPSTREAM_SHA: af142b2aeb8c3f26bc2f4261a83f60b0b689b94e
+  UPSTREAM_SHA: 719bd462a4cae81a9a154f3528793735c1f4e2b0
   BUILD_SUFFIX: "-oc-wfs"
 
 jobs:
@@ -26,26 +29,29 @@ jobs:
         include:
           - name: g7615av5
             model: ZXHN G7615AV5
+            subtarget: zx279133
             device: zte_g7615av5
             initramfs: n
-            note: "ZX279133 FTTR 主网关，上游已实机验收。产物为 sysupgrade。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板 + WiFi 定时开关（wifischedule）。本轮含 MT7916 OF eeprom-file 校准绑定、mt7915 WOE 强化与 npu-host FDB 修正。"
+            note: "ZX279133 FTTR 主网关，上游已实测。sysupgrade 产物。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板 + WiFi 定时开关（wifischedule）。本轮基线跟进：AV5 DTS header 的 flash 偏移修正、双色电源灯、WED + ZX279201A 10G→2.5G burst。"
             artifacts: |
               bin/targets/zte/zx279133/*zte_g7615av5-*sysupgrade.bin
 
           - name: g7615v1
             model: ZXHN G7615 V1
+            subtarget: zx279132
             device: zte_g7615
             initramfs: y
-            note: "ZX279132 CU/CT。sysupgrade 为 Syzygy 双 UBI 布局，原厂 U-Boot 下直刷会砖，需先装 Syzygy U-Boot；原厂场景只用 initramfs.itb 走内存引导。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板（含 1600 MHz CPU OPP）+ WiFi 定时开关（wifischedule，LuCI 里按周/时段自动开关）。本轮新增 pcie0 MT7916 OF eeprom-file 绑定（加载原厂 EEPROM）与 CT105 UX3326 诊断。"
+            note: "ZX279132 CU/CT。sysupgrade 为 Syzygy 双 UBI 布局，原厂 U-Boot 下直刷会砖，需先装 Syzygy U-Boot（M6 恢复中心）；原厂场景只用 initramfs.itb 走内存引导。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板（含 1600 MHz CPU OPP）+ WiFi 定时开关（wifischedule）。本轮基线跟进：NNP ABI 2.4 + ZX279132 PLCR 校准、FPGA FTTR OLT 驱动、luci-app-sfp 介质回滚。"
             artifacts: |
-              bin/targets/zte/zx279133/*zte_g7615-squashfs-sysupgrade.bin
-              bin/targets/zte/zx279133/*zte_g7615-initramfs.itb
+              bin/targets/zte/zx279132/*zte_g7615-squashfs-sysupgrade.bin
+              bin/targets/zte/zx279132/*zte_g7615-initramfs.itb
 
           - name: g7715v5
             model: ZXHN G7715V5
+            subtarget: zx279133
             device: zte_g7715v5
             initramfs: y
-            note: "ZX279133 Wi-Fi 7 FTTR，持久化 NAND/PON/USB 已实机验证，QCN9224 Wi-Fi 7 仍待修。同时产出 initramfs.itb 供首次 TTL 内存引导。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板 + WiFi 定时开关（wifischedule）。本轮含 mt7996 WOE/TX ring 复位与按频段 station index、EasyMesh 4-addr WDS 回传。"
+            note: "ZX279133 Wi-Fi 7 FTTR，持久化 NAND/PON/USB 已实测，QCN9224 Wi-Fi 7 仍待修。同时产出 initramfs.itb 供首次 TTL 内存引导。内含 zmesh 全家桶 + 猫点饭主题 + nlbwmon + zte-oc 超频面板 + WiFi 定时开关（wifischedule）。本轮基线跟进：mt7996e 换 mac80211 6.18.67 + WED API 打包、asym-pause、EasyMesh 回传信号按 peer/ifname 匹配。"
             artifacts: |
               bin/targets/zte/zx279133/*zte_g7715v5-*sysupgrade.bin
               bin/targets/zte/zx279133/*zte_g7715v5-*initramfs*
@@ -59,7 +65,7 @@ jobs:
         run: |
           git remote add upstream "https://github.com/${UPSTREAM_OWNER}/${UPSTREAM_REPO}.git" || true
           if ! git fetch --depth=1 upstream "${UPSTREAM_SHA}"; then
-            git fetch --depth=1 upstream next
+            git fetch --depth=1 upstream master
           fi
           git checkout --detach FETCH_HEAD
           SHA=$(git rev-parse HEAD)
@@ -91,6 +97,7 @@ jobs:
 
       - name: Update feeds
         run: |
+          ls feeds.conf* >/dev/null 2>&1 || echo 'src-git packages https://github.com/immortalwrt/packages.git' > feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
@@ -98,8 +105,8 @@ jobs:
         run: |
           cat > .config <<EOF
           CONFIG_TARGET_zte=y
-          CONFIG_TARGET_zte_zx279133=y
-          CONFIG_TARGET_zte_zx279133_DEVICE_${{ matrix.device }}=y
+          CONFIG_TARGET_zte_${{ matrix.subtarget }}=y
+          CONFIG_TARGET_zte_${{ matrix.subtarget }}_DEVICE_${{ matrix.device }}=y
           CONFIG_TARGET_ROOTFS_INITRAMFS=${{ matrix.initramfs }}
           CONFIG_PACKAGE_luci-base=y
           CONFIG_PACKAGE_luci-app-zmesh=y
@@ -117,9 +124,15 @@ jobs:
           EOF
           make defconfig
           echo "=== effective config ==="
-          grep -E 'CONFIG_TARGET_zte_zx279133_DEVICE_|CONFIG_TARGET_ROOTFS_INITRAMFS' .config
+          grep -E 'CONFIG_TARGET_zte_.*_DEVICE_|CONFIG_TARGET_ROOTFS_INITRAMFS' .config
+          if ! grep -q "^CONFIG_TARGET_zte_${{ matrix.subtarget }}_DEVICE_${{ matrix.device }}=y" .config; then
+            echo "::error::profile ${{ matrix.device }} not selected under subtarget ${{ matrix.subtarget }}"
+            exit 1
+          fi
           echo "=== extra packages ==="
-          grep -E '^CONFIG_PACKAGE_(zte-oc|luci-app-zte-oc|zmesh|luci-app-zmesh|luci-theme-maofan|luci-app-maofan|maofan-data|maofan-stun|nlbwmon|wifischedule|luci-app-wifischedule)' .config || true
+          for s in luci-app-zte-oc luci-app-zmesh zmeshd zmesh-ctl zmeshd-ir luci-theme-maofan luci-app-maofan nlbwmon wifischedule luci-app-wifischedule; do
+            if grep -q "^CONFIG_PACKAGE_${s}=y" .config; then echo "OK   ${s}"; else echo "MISS ${s}"; fi
+          done
 
       - name: Download sources
         run: make download -j8 || true
@@ -128,7 +141,7 @@ jobs:
         run: make -j"$(nproc)" || make -j1 V=s
 
       - name: List generated images
-        run: ls -l bin/targets/zte/zx279133/ || true
+        run: ls -l bin/targets/zte/${{ matrix.subtarget }}/ || true
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -143,12 +156,12 @@ jobs:
           tag_name: ${{ matrix.name }}-${{ steps.meta.outputs.short }}${{ env.BUILD_SUFFIX }}
           name: ${{ matrix.model }} 固件 upstream-${{ steps.meta.outputs.short }}${{ env.BUILD_SUFFIX }}
           body: |
-            **${{ matrix.model }}**（device `${{ matrix.device }}`）
+            **${{ matrix.model }}**（device `${{ matrix.device }}`，subtarget `${{ matrix.subtarget }}`）
 
             ${{ matrix.note }}
 
             ---
-            上游基线：fxfall/ZWRT next @ ${{ steps.meta.outputs.sha }}
+            上游基线：fxfall/ZWRT master @ ${{ steps.meta.outputs.sha }}
             编译提交：${{ github.sha }}
           files: ${{ matrix.artifacts }}
           fail_on_unmatched_files: true
