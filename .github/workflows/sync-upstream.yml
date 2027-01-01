@@ -3,8 +3,8 @@ name: Sync upstream ZWRT
 # 立即同步：修改本文件任意一行并推送到 next 即可触发一次同步
 # 注：GITHUB_TOKEN 无法推送 .github/workflows/ 变更，所以同步时 .github 保持 fork 自己那一份
 # 2026-12-31 起上游删除 next 分支、只剩 master，且 master 与 fork 旧历史无共同祖先
-#   → 不再 merge，改为「整树对齐 upstream/master，保留 fork .github」，父提交仍是 fork 自己的 HEAD
-# 关键：必须先把上游树的 .github 从索引里整目录摘掉，否则上游独有的 workflow 会以新增身份进提交而 push 被拒
+#   → 不再 merge，改为「整树对齐 upstream/master，保留 fork .github」，父提交仍是 fork 自己的 HEAD（快进 push）
+# 关键：用 update-index --force-remove 把上游树的 .github 索引项清干净，再用 fork HEAD 的 .github 填回去
 # 最近一次：2027-01-01 对齐上游 master 719bd462
 
 on:
@@ -47,8 +47,11 @@ jobs:
           BASE=$(git rev-parse HEAD)
           git reset --hard "$BASE"
           git read-tree "$UPSTREAM"
-          git rm -r -q --cached .github || true
+          echo "=== 清掉索引里上游的 .github ==="
+          git ls-files -z .github | xargs -0 -r git update-index --force-remove
+          echo "remaining .github in index: $(git ls-files .github | wc -l)"
           git checkout "$BASE" -- .github
+          echo "restored .github in index: $(git ls-files .github | wc -l)"
           echo "=== changes vs fork HEAD ==="
           git diff --cached --shortstat "$BASE"
           if git diff --cached --name-only | grep -q '^\.github/'; then
