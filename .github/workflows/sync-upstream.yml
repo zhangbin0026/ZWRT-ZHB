@@ -1,8 +1,11 @@
 name: Sync upstream ZWRT
 
 # 立即同步：修改本文件任意一行并推送到 next 即可触发一次同步
-# 注：GITHUB_TOKEN 无法推送 .github/workflows/ 变更，所以合并后 .github 保持 fork 自己那一份
-# 最近一次手动触发：2026-12-30 第七次，同步上游 af142b2a（此前 b84c1f08, b3bbdd69, c5764c3e, 357a899b, 0202a35d）
+# 注：GITHUB_TOKEN 无法推送 .github/workflows/ 变更，所以同步时 .github 保持 fork 自己那一份
+# 2026-12-31 起上游删除 next 分支、只剩 master，且 master 与 fork 旧历史无共同祖先
+#   → 不再 merge，改为「整树对齐 upstream/master，保留 fork .github」，父提交仍是 fork 自己的 HEAD
+# 最近一次：2027-01-01 对齐上游 master 719bd462
+
 on:
   schedule:
     - cron: '10 20 * * *'   # UTC 20:10 = 北京时间次日 04:10，每天同步一次
@@ -30,24 +33,30 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Add upstream remote and fetch
+      - name: Add upstream remote and fetch master
         run: |
           git remote add upstream https://github.com/fxfall/ZWRT.git || true
-          git fetch upstream next
-          echo "UPSTREAM=$(git rev-parse upstream/next)"
+          git fetch upstream master
+          echo "UPSTREAM=$(git rev-parse upstream/master)" >> "$GITHUB_ENV"
+          git log -1 --pretty='%H %ci %s' upstream/master
 
-      - name: Merge upstream/next into fork next
+      - name: Align tree with upstream/master, keep fork .github
         run: |
           BASE=$(git rev-parse HEAD)
-          git merge --no-edit upstream/next
-          # 保留 fork 自己的 .github（GITHUB_TOKEN 无权推送 workflow 变更）
+          git reset --hard "$BASE"
+          git read-tree "$UPSTREAM"
           git checkout "$BASE" -- .github
-          if ! git diff --cached --quiet; then
-            git commit --amend --no-edit
+          echo "=== changes vs fork HEAD ==="
+          git diff --cached --shortstat "$BASE"
+          if git diff --cached --name-only | grep -q '^\.github/'; then
+            echo "::error::.github would change; GITHUB_TOKEN cannot push it"
+            exit 1
           fi
+          git commit -m "sync: align tree with upstream master ${UPSTREAM:0:12}, keep fork .github"
           git log -1 --pretty='%H %s'
 
       - name: Push synced next to fork
         run: |
           git push origin HEAD:next
           echo "SYNCED_HEAD=$(git rev-parse HEAD)"
+          echo "UPSTREAM_HEAD=$UPSTREAM"
